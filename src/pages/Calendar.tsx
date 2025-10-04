@@ -4,9 +4,10 @@ import { fetchCalendarMeetings, generateMeetingSummary } from "@/services/calend
 import { CalendarData, Meeting } from "@/types/calendar";
 import { MeetingCard } from "@/components/MeetingCard";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
-import { Calendar as CalendarIcon, LogOut, AlertCircle } from "lucide-react";
+import { Calendar as CalendarIcon } from "lucide-react";
 
 export default function Calendar() {
   const { user, isLoading: isAuthLoading, accessToken, signIn, signOut } = useGoogleAuth();
@@ -83,115 +84,116 @@ export default function Calendar() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <div className="text-center space-y-6 max-w-md">
-          <div className="flex justify-center">
-            <div className="p-4 bg-primary/10 rounded-full">
-              <CalendarIcon className="w-12 h-12 text-primary" />
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-background to-background/95 p-4">
+        <Card className="max-w-md w-full border-border/50 bg-card/50 backdrop-blur-sm shadow-2xl">
+          <CardContent className="p-8 text-center space-y-6">
+            <div className="flex justify-center">
+              <div className="p-6 bg-gradient-to-br from-primary/20 to-primary/5 rounded-2xl">
+                <CalendarIcon className="w-16 h-16 text-primary" />
+              </div>
             </div>
-          </div>
-          <div className="space-y-2">
-            <h1 className="text-3xl font-bold">Calendar MCP</h1>
-            <p className="text-muted-foreground">
-              Sign in with Google to view your calendar meetings
-            </p>
-          </div>
-          <Button size="lg" onClick={signIn} className="w-full">
-            Sign in with Google
-          </Button>
-        </div>
+            <div className="space-y-3">
+              <h1 className="text-4xl font-bold bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text">
+                Calendar MCP
+              </h1>
+              <p className="text-muted-foreground text-lg">
+                Connect your Google Calendar and unlock AI-powered meeting summaries
+              </p>
+            </div>
+            <Button 
+              size="lg" 
+              onClick={signIn} 
+              className="w-full bg-gradient-to-r from-primary to-primary/80 hover:from-primary/90 hover:to-primary/70 shadow-lg hover:shadow-primary/25 transition-all duration-300"
+            >
+              Sign in with Google
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b border-border bg-card">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <CalendarIcon className="w-8 h-8 text-primary" />
-              <div>
-                <h1 className="text-2xl font-bold">Calendar MCP</h1>
-                <p className="text-sm text-muted-foreground">
-                  Powered by Google Calendar & AI
-                </p>
-              </div>
-            </div>
-            
-            <div className="flex items-center gap-4">
+    <div className="min-h-screen bg-gradient-to-br from-background via-background to-background/95">
+      <div className="container mx-auto px-4 py-8 max-w-6xl">
+        {/* Header */}
+        <div className="flex justify-between items-center mb-12">
+          <div className="space-y-2">
+            <h1 className="text-5xl font-bold bg-gradient-to-r from-foreground via-foreground to-foreground/70 bg-clip-text text-transparent">
+              My Calendar
+            </h1>
+            <p className="text-muted-foreground text-lg">
+              Manage your meetings and generate AI summaries with MCP
+            </p>
+          </div>
+          {user && (
+            <div className="flex items-center gap-4 p-4 rounded-2xl bg-card/50 backdrop-blur-sm border border-border/50 shadow-lg">
               <div className="text-right">
-                <p className="text-sm font-medium">{user.name}</p>
-                <p className="text-xs text-muted-foreground">{user.email}</p>
+                <p className="font-semibold">{user.name}</p>
+                <p className="text-sm text-muted-foreground">{user.email}</p>
               </div>
-              {user.picture && (
-                <img
-                  src={user.picture}
-                  alt={user.name}
-                  className="w-10 h-10 rounded-full border-2 border-primary"
-                />
-              )}
-              <Button variant="outline" size="icon" onClick={signOut}>
-                <LogOut className="w-4 h-4" />
+              <Button 
+                onClick={signOut} 
+                variant="outline"
+                className="hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-colors"
+              >
+                Sign Out
               </Button>
             </div>
-          </div>
+          )}
         </div>
-      </header>
-
-      <main className="container mx-auto px-4 py-8">
-        {error && (
-          <div className="mb-6 p-4 bg-destructive/10 border border-destructive/20 rounded-lg flex items-center gap-3">
-            <AlertCircle className="w-5 h-5 text-destructive" />
-            <p className="text-sm text-destructive">{error}</p>
-          </div>
-        )}
 
         {isLoadingCalendar ? (
-          <div className="space-y-6">
-            <Skeleton className="h-8 w-48" />
-            <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-8">
+            <Skeleton className="h-12 w-64" />
+            <div className="space-y-4">
               {[...Array(4)].map((_, i) => (
-                <Skeleton key={i} className="h-48" />
+                <Skeleton key={i} className="h-48 rounded-xl" />
               ))}
             </div>
           </div>
         ) : calendarData ? (
-          <div className="grid lg:grid-cols-2 gap-8">
-            <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-bold">Upcoming Meetings</h2>
-                <span className="text-sm text-muted-foreground">
-                  {calendarData.upcoming.length} meeting{calendarData.upcoming.length !== 1 ? 's' : ''}
-                </span>
+          <>
+            {/* Upcoming Meetings */}
+            <div className="mb-16">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-1 h-8 bg-gradient-to-b from-primary to-primary/50 rounded-full"></div>
+                <h2 className="text-3xl font-bold">Upcoming Meetings</h2>
               </div>
-              
-              {calendarData.upcoming.length > 0 ? (
+              {calendarData.upcoming.length === 0 ? (
+                <Card className="border-border/50 bg-card/30 backdrop-blur-sm">
+                  <CardContent className="p-12 text-center">
+                    <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-secondary/50 flex items-center justify-center">
+                      <CalendarIcon className="w-8 h-8 text-muted-foreground" />
+                    </div>
+                    <p className="text-muted-foreground text-lg">No upcoming meetings scheduled</p>
+                  </CardContent>
+                </Card>
+              ) : (
                 <div className="space-y-4">
                   {calendarData.upcoming.map((meeting) => (
-                    <MeetingCard
-                      key={meeting.id}
-                      meeting={meeting}
-                      isPast={false}
-                    />
+                    <MeetingCard key={meeting.id} meeting={meeting} isPast={false} />
                   ))}
                 </div>
-              ) : (
-                <div className="text-center py-12 text-muted-foreground">
-                  No upcoming meetings
-                </div>
               )}
-            </section>
+            </div>
 
-            <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-bold">Past Meetings</h2>
-                <span className="text-sm text-muted-foreground">
-                  {calendarData.past.length} meeting{calendarData.past.length !== 1 ? 's' : ''}
-                </span>
+            {/* Past Meetings */}
+            <div>
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-1 h-8 bg-gradient-to-b from-muted-foreground to-muted-foreground/50 rounded-full"></div>
+                <h2 className="text-3xl font-bold">Past Meetings</h2>
               </div>
-              
-              {calendarData.past.length > 0 ? (
+              {calendarData.past.length === 0 ? (
+                <Card className="border-border/50 bg-card/30 backdrop-blur-sm">
+                  <CardContent className="p-12 text-center">
+                    <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-secondary/50 flex items-center justify-center">
+                      <CalendarIcon className="w-8 h-8 text-muted-foreground" />
+                    </div>
+                    <p className="text-muted-foreground text-lg">No past meetings</p>
+                  </CardContent>
+                </Card>
+              ) : (
                 <div className="space-y-4">
                   {calendarData.past.map((meeting) => (
                     <MeetingCard
@@ -202,15 +204,11 @@ export default function Calendar() {
                     />
                   ))}
                 </div>
-              ) : (
-                <div className="text-center py-12 text-muted-foreground">
-                  No past meetings
-                </div>
               )}
-            </section>
-          </div>
+            </div>
+          </>
         ) : null}
-      </main>
+      </div>
     </div>
   );
 }
