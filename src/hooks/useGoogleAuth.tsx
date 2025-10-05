@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { toast } from "@/hooks/use-toast";
+import { supabase } from "@/integrations/supabase/client";
 
 interface GoogleUser {
   email: string;
@@ -15,8 +16,8 @@ interface UseGoogleAuthReturn {
   signOut: () => void;
 }
 
-// TODO: Replace with your Google OAuth Client ID
-const GOOGLE_CLIENT_ID = "YOUR_GOOGLE_CLIENT_ID_HERE";
+// Get Google OAuth Client ID from environment variables
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "YOUR_GOOGLE_CLIENT_ID_HERE";
 
 export function useGoogleAuth(): UseGoogleAuthReturn {
   const [user, setUser] = useState<GoogleUser | null>(null);
@@ -24,89 +25,116 @@ export function useGoogleAuth(): UseGoogleAuthReturn {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    // Load Google Identity Services
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-    document.body.appendChild(script);
-
-    script.onload = () => {
-      if (window.google) {
-        // Initialize Google Identity Services
-        window.google.accounts.id.initialize({
-          client_id: GOOGLE_CLIENT_ID,
-          callback: handleCredentialResponse,
+    // Check for existing Supabase session
+    const checkSession = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        setUser({
+          email: session.user.email || '',
+          name: session.user.user_metadata?.full_name || session.user.email || '',
+          picture: session.user.user_metadata?.avatar_url || '',
         });
-
-        // Check for existing session
-        const savedToken = localStorage.getItem("google_access_token");
-        const savedUser = localStorage.getItem("google_user");
-        
-        if (savedToken && savedUser) {
-          setAccessToken(savedToken);
-          setUser(JSON.parse(savedUser));
-        }
+        setAccessToken(session.provider_token);
       }
       setIsLoading(false);
     };
 
+    checkSession();
+
+    // Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      async (event, session) => {
+        if (event === 'SIGNED_IN' && session?.user) {
+          setUser({
+            email: session.user.email || '',
+            name: session.user.user_metadata?.full_name || session.user.email || '',
+            picture: session.user.user_metadata?.avatar_url || '',
+          });
+          setAccessToken(session.provider_token);
+        } else if (event === 'SIGNED_OUT') {
+          setUser(null);
+          setAccessToken(null);
+        }
+      }
+    );
+
     return () => {
-      document.body.removeChild(script);
+      subscription.unsubscribe();
     };
   }, []);
 
-  const handleCredentialResponse = (response: any) => {
-    // Decode JWT token to get user info
-    const payload = JSON.parse(atob(response.credential.split(".")[1]));
-    
-    const userData: GoogleUser = {
-      email: payload.email,
-      name: payload.name,
-      picture: payload.picture,
-    };
+  const handleCredentialResponse = async (response: { credential: string }) => {
+    try {
+      // Sign in with Supabase using Google OAuth
+      const { data, error } = await supabase.auth.signInWithIdToken({
+        provider: 'google',
+        token: response.credential,
+      });
 
-    setUser(userData);
-    localStorage.setItem("google_user", JSON.stringify(userData));
-    
-    // Note: The credential response contains an ID token, not an access token
-    // For Calendar API access, you need to implement OAuth 2.0 flow with proper scopes
-    // TODO: Implement proper OAuth 2.0 flow to get access token with calendar scope
-    
-    toast({
-      title: "Signed in successfully",
-      description: `Welcome, ${userData.name}!`,
-    });
-  };
+      if (error) {
+        throw error;
+      }
 
-  const signIn = () => {
-    if (window.google) {
-      // TODO: Replace with OAuth 2.0 flow that includes calendar.readonly scope
-      // For now, using the sign-in prompt
-      window.google.accounts.id.prompt();
-      
+      if (data.user) {
+        toast({
+          title: "Signed in successfully",
+          description: `Welcome, ${data.user.user_metadata?.full_name || data.user.email}!`,
+        });
+      }
+    } catch (error) {
+      console.error('Error signing in:', error);
       toast({
-        title: "Authentication Required",
-        description: "Please implement OAuth 2.0 flow with calendar.readonly scope for full access.",
+        title: "Sign in failed",
+        description: "There was an error signing in. Please try again.",
         variant: "destructive",
       });
     }
   };
 
-  const signOut = () => {
-    setUser(null);
-    setAccessToken(null);
-    localStorage.removeItem("google_access_token");
-    localStorage.removeItem("google_user");
-    
-    if (window.google) {
-      window.google.accounts.id.disableAutoSelect();
+  const signIn = async () => {
+    try {
+      // Use Supabase's Google OAuth provider
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          scopes: 'https://www.googleapis.com/auth/calendar.readonly openid profile email',
+          redirectTo: window.location.origin,
+        }
+      });
+
+      if (error) {
+        throw error;
+      }
+    } catch (error) {
+      console.error('Error signing in:', error);
+      toast({
+        title: "Sign in failed",
+        description: "There was an error signing in. Please try again.",
+        variant: "destructive",
+      });
     }
-    
-    toast({
-      title: "Signed out",
-      description: "You have been signed out successfully.",
-    });
+  };
+
+  const signOut = async () => {
+    try {
+      const { error } = await supabase.auth.signOut();
+      
+      if (error) {
+        throw error;
+      }
+      
+      toast({
+        title: "Signed out",
+        description: "You have been signed out successfully.",
+      });
+    } catch (error) {
+      console.error('Error signing out:', error);
+      toast({
+        title: "Sign out failed",
+        description: "There was an error signing out. Please try again.",
+        variant: "destructive",
+      });
+    }
   };
 
   return {
@@ -118,17 +146,4 @@ export function useGoogleAuth(): UseGoogleAuthReturn {
   };
 }
 
-// Type declarations for Google Identity Services
-declare global {
-  interface Window {
-    google?: {
-      accounts: {
-        id: {
-          initialize: (config: any) => void;
-          prompt: () => void;
-          disableAutoSelect: () => void;
-        };
-      };
-    };
-  }
-}
+// No additional type declarations needed for Supabase OAuth

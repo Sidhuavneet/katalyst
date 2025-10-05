@@ -2,31 +2,37 @@ import { Meeting } from "@/types/calendar";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Clock, Users, Sparkles, ChevronRight } from "lucide-react";
+import { Clock, Users, ChevronRight, MapPin } from "lucide-react";
 import { format, differenceInMinutes } from "date-fns";
 import { useState } from "react";
 
 interface MeetingCardProps {
   meeting: Meeting;
-  isPast: boolean;
-  onGenerateSummary?: (meeting: Meeting) => void;
 }
 
-export function MeetingCard({ meeting, isPast, onGenerateSummary }: MeetingCardProps) {
+export function MeetingCard({ meeting }: MeetingCardProps) {
   const [showDescription, setShowDescription] = useState(false);
   
-  const startTime = format(new Date(meeting.start), "HH:mm");
-  const endTime = format(new Date(meeting.end), "HH:mm");
-  const duration = differenceInMinutes(new Date(meeting.end), new Date(meeting.start));
+  const startDateTime = meeting.start.dateTime || meeting.start.date;
+  const endDateTime = meeting.end.dateTime || meeting.end.date;
+  
+  if (!startDateTime || !endDateTime) {
+    return null; // Skip rendering if no valid start/end time
+  }
+  
+  const startTime = format(new Date(startDateTime), "HH:mm");
+  const endTime = format(new Date(endDateTime), "HH:mm");
+  const duration = differenceInMinutes(new Date(endDateTime), new Date(startDateTime));
+  const isPast = new Date(startDateTime) < new Date();
 
   return (
     <Card className="mb-4 overflow-hidden border-border/50 bg-card/50 backdrop-blur-sm hover:bg-card/80 hover:border-primary/20 transition-all duration-300 hover:shadow-[0_8px_32px_hsl(217_91%_60%/0.1)]">
       <CardContent className="p-6">
         <div className="flex justify-between items-start mb-4">
           <div className="flex-1">
-            <h3 className="text-xl font-semibold mb-1 bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text">{meeting.title}</h3>
+            <h3 className="text-xl font-semibold mb-1 bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text">{meeting.summary}</h3>
             <p className="text-muted-foreground text-sm">
-              {format(new Date(meeting.start), "EEEE, MMMM d, yyyy")}
+              {format(new Date(startDateTime), "EEEE, MMMM d, yyyy")}
             </p>
           </div>
           {isPast && (
@@ -51,6 +57,18 @@ export function MeetingCard({ meeting, isPast, onGenerateSummary }: MeetingCardP
           </div>
         </div>
 
+        {meeting.location && (
+          <div className="mb-4 p-4 rounded-lg bg-secondary/20 border border-border/30">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-primary" />
+              <div>
+                <p className="text-sm text-muted-foreground font-medium">Location</p>
+                <p className="text-sm">{meeting.location}</p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {meeting.attendees && meeting.attendees.length > 0 && (
           <div className="mb-4 p-4 rounded-lg bg-secondary/20 border border-border/30">
             <p className="text-sm text-muted-foreground mb-3 font-medium">Attendees</p>
@@ -58,7 +76,7 @@ export function MeetingCard({ meeting, isPast, onGenerateSummary }: MeetingCardP
               {meeting.attendees.map((attendee, idx) => (
                 <Badge key={idx} variant="outline" className="px-3 py-1 bg-background/50">
                   <Users className="w-3 h-3 mr-1.5" />
-                  {attendee}
+                  {attendee.displayName || attendee.email}
                 </Badge>
               ))}
             </div>
@@ -84,25 +102,6 @@ export function MeetingCard({ meeting, isPast, onGenerateSummary }: MeetingCardP
           </div>
         )}
 
-        {isPast && onGenerateSummary && !meeting.summary && (
-          <Button
-            onClick={() => onGenerateSummary(meeting)}
-            className="w-full bg-gradient-to-r from-primary to-primary/80 hover:from-primary/90 hover:to-primary/70 shadow-lg hover:shadow-primary/25 transition-all duration-300"
-          >
-            <Sparkles className="w-4 h-4 mr-2" />
-            Generate AI Summary
-          </Button>
-        )}
-
-        {meeting.summary && (
-          <div className="mt-4 p-5 bg-gradient-to-br from-secondary/40 to-secondary/20 rounded-lg border border-primary/20 animate-in fade-in-0 slide-in-from-bottom-2 duration-300">
-            <div className="flex items-center gap-2 mb-3">
-              <Sparkles className="w-4 h-4 text-primary" />
-              <h4 className="font-semibold">AI Summary</h4>
-            </div>
-            <p className="text-sm text-muted-foreground leading-relaxed">{meeting.summary}</p>
-          </div>
-        )}
       </CardContent>
     </Card>
   );

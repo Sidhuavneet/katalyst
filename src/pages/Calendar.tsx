@@ -1,35 +1,92 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useGoogleAuth } from "@/hooks/useGoogleAuth";
-import { fetchCalendarMeetings, generateMeetingSummary } from "@/services/calendarApi";
+import { establishComposioConnection } from "@/services/calendarApi";
+import { fetchComposioCalendarMeetings } from "@/services/composioApi";
 import { CalendarData, Meeting } from "@/types/calendar";
 import { MeetingCard } from "@/components/MeetingCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "@/hooks/use-toast";
-import { Calendar as CalendarIcon } from "lucide-react";
+
+import { Calendar as CalendarIcon, ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
+
+interface ConnectionResponse {
+  success: boolean;
+  connectionId?: string;
+  status?: string;
+  error?: string;
+  userEmail?: string;
+}
 
 export default function Calendar() {
-  const { user, isLoading: isAuthLoading, accessToken, signIn, signOut } = useGoogleAuth();
+  const { 
+    user: googleUser, 
+    isLoading: isGoogleAuthLoading, 
+    accessToken: googleAccessToken, 
+    signIn: googleSignIn, 
+    signOut: googleSignOut 
+  } = useGoogleAuth();
+  
   const [calendarData, setCalendarData] = useState<CalendarData | null>(null);
   const [isLoadingCalendar, setIsLoadingCalendar] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isUpcomingOpen, setIsUpcomingOpen] = useState(true);
+  const [isPastOpen, setIsPastOpen] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionResponse | null>(null);
+  
+  
+  // Use Google auth only
+  const user = googleUser;
+  const accessToken = googleAccessToken;
+  const isAuthLoading = isGoogleAuthLoading;
 
-  useEffect(() => {
-    if (user && accessToken) {
-      loadCalendar();
+  const establishConnection = useCallback(async () => {
+    if (!accessToken || !user?.email) return;
+    
+    setIsLoadingCalendar(true);
+    setError(null);
+    
+    try {
+      console.log("🔗 Establishing Composio connection...");
+      const connection = await establishComposioConnection(accessToken, user.email);
+      setConnectionStatus(connection);
+      
+      if (connection.success) {
+        toast({
+          title: "Connection Established",
+          description: `Successfully connected to Google Calendar via Composio. Connection ID: ${connection.connectionId}`,
+        });
+      } else {
+        throw new Error(connection.error || "Connection failed");
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to establish connection";
+      setError(message);
+      toast({
+        title: "Connection Error",
+        description: message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoadingCalendar(false);
     }
-  }, [user, accessToken]);
+  }, [accessToken, user?.email]);
 
-  const loadCalendar = async () => {
+  const loadCalendar = useCallback(async () => {
     if (!accessToken) return;
     
     setIsLoadingCalendar(true);
     setError(null);
     
     try {
-      const data = await fetchCalendarMeetings(accessToken);
+      // Always use Composio API since it's working and returns the data
+      const data = await fetchComposioCalendarMeetings(accessToken, user?.email || '');
       setCalendarData(data);
+        toast({
+          title: "Meetings fetched",
+        });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to load calendar";
       setError(message);
@@ -41,35 +98,27 @@ export default function Calendar() {
     } finally {
       setIsLoadingCalendar(false);
     }
-  };
+  }, [accessToken, user?.email]);
 
-  const handleGenerateSummary = async (meeting: Meeting) => {
-    try {
-      const summary = await generateMeetingSummary(meeting);
-      
-      setCalendarData((prev) => {
-        if (!prev) return prev;
-        
-        return {
-          ...prev,
-          past: prev.past.map((m) =>
-            m.id === meeting.id ? { ...m, summary } : m
-          ),
-        };
-      });
-      
-      toast({
-        title: "Summary generated",
-        description: "AI summary has been added to the meeting.",
-      });
-    } catch (err) {
-      toast({
-        title: "Error",
-        description: "Failed to generate summary",
-        variant: "destructive",
+  const handleRefreshCalendar = useCallback(async () => {
+    if (!connectionStatus?.success) {
+      // If no connection, establish it first
+      await establishConnection();
+    }
+    
+    // Then load calendar data
+    await loadCalendar();
+  }, [connectionStatus, establishConnection, loadCalendar]);
+
+  useEffect(() => {
+    if (user && accessToken && !connectionStatus) {
+      // Auto-establish connection and fetch meetings on first login
+      establishConnection().then(() => {
+        loadCalendar();
       });
     }
-  };
+  }, [user, accessToken, connectionStatus, establishConnection, loadCalendar]);
+
 
   if (isAuthLoading) {
     return (
@@ -84,130 +133,197 @@ export default function Calendar() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-background to-background/95 p-4">
-        <Card className="max-w-md w-full border-border/50 bg-card/50 backdrop-blur-sm shadow-2xl">
-          <CardContent className="p-8 text-center space-y-6">
-            <div className="flex justify-center">
-              <div className="p-6 bg-gradient-to-br from-primary/20 to-primary/5 rounded-2xl">
-                <CalendarIcon className="w-16 h-16 text-primary" />
-              </div>
-            </div>
-            <div className="space-y-3">
-              <h1 className="text-4xl font-bold bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text">
-                Calendar MCP
-              </h1>
-              <p className="text-muted-foreground text-lg">
-                Connect your Google Calendar and unlock AI-powered meeting summaries
-              </p>
-            </div>
-            <Button 
-              size="lg" 
-              onClick={signIn} 
-              className="w-full bg-gradient-to-r from-primary to-primary/80 hover:from-primary/90 hover:to-primary/70 shadow-lg hover:shadow-primary/25 transition-all duration-300"
-            >
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-center space-y-6">
+          <div className="space-y-2">
+            <CalendarIcon className="h-16 w-16 mx-auto text-muted-foreground" />
+            <h1 className="text-2xl font-bold">Welcome to AI Agenda Sync</h1>
+            <p className="text-muted-foreground">
+              Sign in to sync your Google Calendar and get AI-powered meeting insights
+            </p>
+          </div>
+          
+          <div className="space-y-4">
+            <Button onClick={googleSignIn} className="w-full max-w-xs">
+              <CalendarIcon className="mr-2 h-4 w-4" />
               Sign in with Google
             </Button>
-          </CardContent>
-        </Card>
+            
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-background/95">
-      <div className="container mx-auto px-4 py-8 max-w-6xl">
-        {/* Header */}
-        <div className="flex justify-between items-center mb-12">
-          <div className="space-y-2">
-            <h1 className="text-5xl font-bold bg-gradient-to-r from-foreground via-foreground to-foreground/70 bg-clip-text text-transparent">
-              My Calendar
-            </h1>
-            <p className="text-muted-foreground text-lg">
-              Manage your meetings and generate AI summaries with MCP
+    <div className="min-h-screen bg-background">
+      <div className="container mx-auto px-4 py-8">
+        <div className="flex items-center justify-between mb-8">
+          <div>
+            <h1 className="text-3xl font-bold text-foreground">AI Agenda Sync</h1>
+            <p className="text-foreground/70">
+              Welcome back, {user.name || user.email}!
             </p>
           </div>
-          {user && (
-            <div className="flex items-center gap-4 p-4 rounded-2xl bg-card/50 backdrop-blur-sm border border-border/50 shadow-lg">
-              <div className="text-right">
-                <p className="font-semibold">{user.name}</p>
-                <p className="text-sm text-muted-foreground">{user.email}</p>
-              </div>
-              <Button 
-                onClick={signOut} 
-                variant="outline"
-                className="hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-colors"
-              >
-                Sign Out
-              </Button>
-            </div>
-          )}
+          
+          <div className="flex items-center space-x-4">
+            <Button onClick={googleSignOut} variant="outline" className="text-red-500 border-red-500 hover:bg-red-500 hover:text-white">
+              Sign out
+            </Button>
+          </div>
         </div>
 
+        {/* Connection Status */}
+        {connectionStatus && (
+          <Card className="mb-6">
+            <CardContent className="pt-6">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  <div className={`h-2 w-2 rounded-full ${connectionStatus.success ? 'bg-green-500' : 'bg-red-500'}`} />
+                  <span className="font-medium text-foreground">
+                    {connectionStatus.success ? 'Connected' : 'Connection Failed'}
+                  </span>
+                  {connectionStatus.connectionId && (
+                    <span className="text-sm text-foreground/60">
+                      ID: {connectionStatus.connectionId}
+                    </span>
+                  )}
+                </div>
+                {connectionStatus.success && (
+                  <Button 
+                    onClick={handleRefreshCalendar}
+                    disabled={isLoadingCalendar}
+                    variant="outline"
+                    size="sm"
+                  >
+                    <RefreshCw className={`w-4 h-4 mr-2 ${isLoadingCalendar ? 'animate-spin' : ''}`} />
+                    {isLoadingCalendar ? 'Loading...' : 'Refresh Calendar'}
+                  </Button>
+                )}
+              </div>
+              {connectionStatus.error && (
+                <p className="text-sm text-red-500 mt-2">{connectionStatus.error}</p>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Calendar Content */}
         {isLoadingCalendar ? (
-          <div className="space-y-8">
-            <Skeleton className="h-12 w-64" />
-            <div className="space-y-4">
-              {[...Array(4)].map((_, i) => (
-                <Skeleton key={i} className="h-48 rounded-xl" />
+          <div className="space-y-4">
+            <Skeleton className="h-8 w-48" />
+            <div className="grid gap-4">
+              {[...Array(3)].map((_, i) => (
+                <Skeleton key={i} className="h-24 w-full" />
               ))}
             </div>
           </div>
-        ) : calendarData ? (
-          <>
-            {/* Upcoming Meetings */}
-            <div className="mb-16">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="w-1 h-8 bg-gradient-to-b from-primary to-primary/50 rounded-full"></div>
-                <h2 className="text-3xl font-bold">Upcoming Meetings</h2>
-              </div>
-              {calendarData.upcoming.length === 0 ? (
-                <Card className="border-border/50 bg-card/30 backdrop-blur-sm">
-                  <CardContent className="p-12 text-center">
-                    <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-secondary/50 flex items-center justify-center">
-                      <CalendarIcon className="w-8 h-8 text-muted-foreground" />
-                    </div>
-                    <p className="text-muted-foreground text-lg">No upcoming meetings scheduled</p>
-                  </CardContent>
-                </Card>
-              ) : (
-                <div className="space-y-4">
-                  {calendarData.upcoming.map((meeting) => (
-                    <MeetingCard key={meeting.id} meeting={meeting} isPast={false} />
-                  ))}
+        ) : error ? (
+          <Card>
+            <CardContent className="pt-6">
+              <div className="text-center space-y-4">
+                <div className="text-red-500">
+                  <CalendarIcon className="h-12 w-12 mx-auto mb-2" />
+                  <h3 className="text-lg font-semibold text-foreground">Error Loading Calendar</h3>
+                  <p className="text-sm text-foreground/70">{error}</p>
                 </div>
-              )}
-            </div>
+                <Button onClick={establishConnection}>
+                  Try Again
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : calendarData ? (
+          <div className="space-y-6">
+            {/* Upcoming Meetings */}
+            <Collapsible open={isUpcomingOpen} onOpenChange={setIsUpcomingOpen}>
+              <CollapsibleTrigger asChild>
+                <Button variant="outline" className="w-full justify-between p-4 h-14 border-2 hover:border-primary/50 transition-all">
+                  <div className="flex items-center space-x-3">
+                    <CalendarIcon className="h-5 w-5 text-foreground" />
+                    <span className="font-semibold text-foreground text-lg">
+                      Upcoming Meetings ({calendarData.upcoming.length})
+                    </span>
+                  </div>
+                  {isUpcomingOpen ? (
+                    <ChevronDown className="h-5 w-5 text-foreground" />
+                  ) : (
+                    <ChevronRight className="h-5 w-5 text-foreground" />
+                  )}
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-4 mt-4">
+                {calendarData.upcoming.length > 0 ? (
+                  calendarData.upcoming.map((meeting) => (
+                    <MeetingCard key={meeting.id} meeting={meeting} />
+                  ))
+                ) : (
+                  <p className="text-foreground/60 text-center py-8">
+                    No upcoming meetings found
+                  </p>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
 
             {/* Past Meetings */}
-            <div>
-              <div className="flex items-center gap-3 mb-6">
-                <div className="w-1 h-8 bg-gradient-to-b from-muted-foreground to-muted-foreground/50 rounded-full"></div>
-                <h2 className="text-3xl font-bold">Past Meetings</h2>
-              </div>
-              {calendarData.past.length === 0 ? (
-                <Card className="border-border/50 bg-card/30 backdrop-blur-sm">
-                  <CardContent className="p-12 text-center">
-                    <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-secondary/50 flex items-center justify-center">
-                      <CalendarIcon className="w-8 h-8 text-muted-foreground" />
-                    </div>
-                    <p className="text-muted-foreground text-lg">No past meetings</p>
-                  </CardContent>
-                </Card>
-              ) : (
-                <div className="space-y-4">
-                  {calendarData.past.map((meeting) => (
-                    <MeetingCard
-                      key={meeting.id}
-                      meeting={meeting}
-                      isPast={true}
-                      onGenerateSummary={handleGenerateSummary}
+            <Collapsible open={isPastOpen} onOpenChange={setIsPastOpen}>
+              <CollapsibleTrigger asChild>
+                <Button variant="outline" className="w-full justify-between p-4 h-14 border-2 hover:border-primary/50 transition-all">
+                  <div className="flex items-center space-x-3">
+                    <CalendarIcon className="h-5 w-5 text-foreground" />
+                    <span className="font-semibold text-foreground text-lg">
+                      Past Meetings ({calendarData.past.length})
+                    </span>
+                  </div>
+                  {isPastOpen ? (
+                    <ChevronDown className="h-5 w-5 text-foreground" />
+                  ) : (
+                    <ChevronRight className="h-5 w-5 text-foreground" />
+                  )}
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-4 mt-4">
+                {calendarData.past.length > 0 ? (
+                  calendarData.past.map((meeting) => (
+                    <MeetingCard 
+                      key={meeting.id} 
+                      meeting={meeting} 
                     />
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        ) : null}
+                  ))
+                ) : (
+                  <p className="text-foreground/60 text-center py-8">
+                    No past meetings found
+                  </p>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        ) : (
+          <Card>
+            <CardContent className="pt-6">
+              <div className="text-center space-y-4">
+                <CalendarIcon className="h-12 w-12 mx-auto text-muted-foreground" />
+                <h3 className="text-lg font-semibold text-foreground">No Calendar Data</h3>
+                <p className="text-sm text-foreground/70">
+                  {connectionStatus?.success 
+                    ? "Click 'Refresh Calendar' to fetch your meetings."
+                    : "Your meetings are being loaded automatically..."
+                  }
+                </p>
+                {connectionStatus?.success ? (
+                  <Button onClick={handleRefreshCalendar} disabled={isLoadingCalendar}>
+                    <RefreshCw className={`w-4 h-4 mr-2 ${isLoadingCalendar ? 'animate-spin' : ''}`} />
+                    {isLoadingCalendar ? 'Loading...' : 'Fetch Calendar'}
+                  </Button>
+                ) : (
+                  <Button onClick={establishConnection} disabled={isLoadingCalendar}>
+                    {isLoadingCalendar ? 'Loading...' : 'Load Meetings'}
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );
